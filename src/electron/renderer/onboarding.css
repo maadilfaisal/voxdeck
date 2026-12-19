@@ -1,0 +1,385 @@
+.preset-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.preset {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-height: 58px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+
+.preset:hover {
+  border-color: var(--line-strong);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.preset.selected {
+  border-color: var(--accent-line);
+  background: rgba(200, 255, 77, 0.08);
+}
+
+.preset.unavailable {
+  opacity: 0.78;
+}
+
+.preset-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.preset-meta {
+  font-size: 10px;
+  color: var(--faint);
+  line-height: 1.35;
+}
+
+.preset-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.preset-detail[hidden] {
+  display: none;
+}
+
+.preset-desc {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.preset-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.offline-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.offline-box[hidden] {
+  display: none;
+}
+
+.offline-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.offline-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.offline-list code {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  color: var(--text);
+}
+
+.error-note {
+  color: #ffb4a8;
+}
+
+.error-note[hidden] {
+  display: none;
+}
+
+.checks {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.check-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-top: 3px;
+  flex: 0 0 8px;
+  background: var(--faint);
+}
+
+.check-row.ok .check-dot {
+  background: var(--accent);
+  box-shadow: 0 0 10px rgba(200, 255, 77, 0.4);
+}
+
+.check-row.warn .check-dot {
+  background: #f0c36b;
+}
+
+.check-row.fail .check-dot {
+  background: #ff8b7a;
+}
+
+.check-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.check-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.check-status {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 9px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.check-row.ok .check-status {
+  color: var(--accent);
+  border-color: var(--accent-line);
+}
+
+.check-row.warn .check-status {
+  color: #f0c36b;
+  border-color: rgba(240, 195, 107, 0.45);
+}
+
+.check-row.fail .check-status {
+  color: #ff8b7a;
+  border-color: rgba(255, 139, 122, 0.45);
+}
+
+.check-detail {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--faint);
+}
+
+.chrome-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.chrome-box[hidden] {
+  display: none;
+}
+
+.checks-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.onboarding-actions {
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.action-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.skip-btn {
+  height: 34px;
+  border-radius: 10px;
+  padding: 0 12px;
+  font-size: 11px;
+}
+
+.btn[disabled] {
+  opacity: 0.45;
+  cursor: default;
+  transform: none;
+  box-shadow: none;
+}
+
+.note[hidden] {
+  display: none;
+}
+
+.check-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 11px;
+}
+.install-note {
+  opacity: 0.75;
+}
+.install-cmd {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.btn.small {
+  padding: 5px 11px;
+  font-size: 11px;
+  border-radius: 8px;
+  font-weight: 650;
+  background: #c8ff4d;
+  color: #0b0b0b;
+  border: 1px solid #c8ff4d;
+  cursor: pointer;
+  line-height: 1.2;
+}
+.btn.ghost.small {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f2f2f2;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+.btn.small:hover:not([disabled]) {
+  filter: brightness(1.06);
+}
+
+.btn.icon-only {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.key-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.key-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.key-tools {
+  display: flex;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.key-tool {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f2f2f2;
+  cursor: pointer;
+  padding: 0;
+}
+.key-tool:hover:not([disabled]) {
+  background: rgba(255, 255, 255, 0.13);
+}
+.key-tool.danger:hover:not([disabled]) {
+  background: rgba(255, 86, 86, 0.22);
+  border-color: rgba(255, 86, 86, 0.55);
+  color: #ff9a9a;
+}
+.key-tool[disabled] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Checks-only mode opened from Settings: single flat card, no nested cards */
+body.checks-only {
+  background: #0f100e;
+}
+body.checks-only .glass {
+  background: #11120f !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body.checks-only .scroll .card {
+  box-shadow: none;
+  background: rgba(255, 255, 255, 0.025);
+}
+body.checks-only .checks {
+  gap: 0;
+}
+body.checks-only .check-row {
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  padding: 9px 2px;
+}
+body.checks-only .check-row:last-child {
+  border-bottom: none;
+}
+body.checks-only .onboarding-actions {
+  display: none !important;
+}
+
+/* Settings window: flat checks inside the single Permissions card */
+#permChecks {
+  gap: 0;
+}
+#permChecks .check-row {
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  padding: 8px 2px;
+}
+#permChecks .check-row:last-child {
+  border-bottom: none;
+}

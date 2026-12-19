@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" role="img" aria-labelledby="title desc">
+<title id="title">VoxDeck</title><desc id="desc">Local voice control for Ubuntu. An example voice command opens Firefox and Calculator.</desc>
+<defs>
+ <radialGradient id="glow"><stop stop-color="#314843"/><stop offset="1" stop-color="#14181d"/></radialGradient>
+ <pattern id="dots" width="23" height="23" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#a5dac6" opacity=".14"/></pattern>
+ <clipPath id="r"><rect width="1200" height="340" rx="26"/></clipPath>
+</defs>
+<g clip-path="url(#r)">
+ <rect width="1200" height="340" fill="#14181d"/>
+ <ellipse cx="890" cy="173" rx="450" ry="370" fill="url(#glow)"/>
+ <rect x="540" width="700" height="340" fill="url(#dots)"/>
+ <g font-family="Ubuntu,DejaVu Sans,Arial,sans-serif">
+ <path d="M81 79v16m12-27v38m12-50v62m12-48v34m12-24v14" stroke="#c4ff5c" stroke-width="7" stroke-linecap="round"/>
+ <text x="156" y="95" font-size="17" font-weight="bold" letter-spacing="3" fill="#c4ff5c">UBUNTU  /  GNOME</text>
+ <text x="70" y="211" font-size="102" font-weight="bold" letter-spacing="-6" fill="#f3f7f3">VoxDeck</text>
+ <text x="78" y="265" font-size="24" fill="#bfcbc9">Local voice control for your desktop</text>
+ <rect x="610" y="103" rx="53" width="529" height="106" fill="#0c1013" stroke="#4e615a" stroke-width="2"/>
+ <circle cx="668" cy="156" r="31" fill="#c4ff5c"/>
+ <path d="M653 151v10m7-18v26m8-36v46m8-36v26m7-18v10" stroke="#14181d" stroke-width="4" stroke-linecap="round"/>
+ <text x="720" y="148" font-size="21" font-weight="bold" fill="#f6faf7">Listening</text>
+ <text x="720" y="178" font-size="18" fill="#c4cecc">Open Firefox and Calculator</text>
+ <rect x="1061" y="133" width="46" height="46" rx="23" fill="#262d2e"/>
+ <rect x="1077" y="149" width="14" height="14" rx="2" fill="#dce5e0"/>
+ <text x="875" y="251" text-anchor="middle" font-size="15" letter-spacing="2" fill="#bdd4cc">ONE COMMAND  ·  TWO APPS</text>
+ </g>
+</g></svg>

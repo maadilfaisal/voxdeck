@@ -1,0 +1,22 @@
+name: Checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  ubuntu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev libx11-dev
+      - run: npm ci --ignore-scripts --omit=optional
+      - run: npm run build:native
+      - run: find src -name '*.js' -print0 | xargs -0 -n1 node --check
+      - run: python3 -m compileall -q scripts speech native
+      - run: npm test

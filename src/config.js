@@ -1,0 +1,320 @@
+"use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.OLLAMA_DEFAULT_BASE_URL = exports.OPENROUTER_DEFAULT_BASE_URL = void 0;
+exports.findRepoRoot = findRepoRoot;
+exports.loadDotEnv = loadDotEnv;
+exports.loadConfig = loadConfig;
+exports.loadPortalState = loadPortalState;
+exports.savePortalState = savePortalState;
+/**
+ * Configuration + .env loading. API keys are only read from the environment
+ * (or the repo's gitignored .env) and are never logged.
+ */
+const fs = __importStar(require("node:fs"));
+const os = __importStar(require("node:os"));
+const path = __importStar(require("node:path"));
+function findRepoRoot(start = __dirname) {
+    let dir = path.resolve(start);
+    for (let i = 0; i < 8; i += 1) {
+        if (fs.existsSync(path.join(dir, "package.json")))
+            return dir;
+        const parent = path.dirname(dir);
+        if (parent === dir)
+            break;
+        dir = parent;
+    }
+    return process.cwd();
+}
+/** Minimal .env loader: KEY=VALUE lines, '#' comments, optional matching quotes. */
+function loadDotEnv(file, override = false) {
+    if (!fs.existsSync(file))
+        return;
+    let text;
+    try {
+        text = fs.readFileSync(file, "utf8");
+    }
+    catch {
+        return;
+    }
+    for (const rawLine of text.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith("#"))
+            continue;
+        const m = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
+        if (!m)
+            continue;
+        let value = m[2].trim();
+        if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+            value = value.slice(1, -1);
+        }
+        if (override || process.env[m[1]] === undefined)
+            process.env[m[1]] = value;
+    }
+}
+exports.OPENROUTER_DEFAULT_BASE_URL = "https://openrouter.ai/api/v1";
+exports.OLLAMA_DEFAULT_BASE_URL = "http://127.0.0.1:11434/v1";
+function numberEnv(name, fallback, min, max) {
+    const raw = process.env[name];
+    if (raw === undefined || raw === "")
+        return fallback;
+    const n = Number(raw);
+    if (!Number.isFinite(n))
+        return fallback;
+    return Math.min(max, Math.max(min, n));
+}
+function boolEnv(name, fallback) {
+    const raw = process.env[name];
+    if (raw === undefined)
+        return fallback;
+    return !["0", "false", "no", "off"].includes(raw.trim().toLowerCase());
+}
+function loadConfig() {
+    const repoRoot = findRepoRoot();
+    loadDotEnv(path.join(repoRoot, ".env"));
+    const configDir = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "voxdeck");
+    const deepseekKey = (process.env.DEEPSEEK_API_KEY || "").trim();
+    const nvidiaKey = (process.env.NVIDIA_API_KEY || "").trim();
+    const openrouterKey = (process.env.OPENROUTER_API_KEY || "").trim();
+    const genericKey = (process.env.OPENDIVE_API_KEY || "").trim();
+    const requested = (process.env.OPENDIVE_PROVIDER || "auto").trim().toLowerCase();
+    // Auto prefers DeepSeek Flash when a key is present, otherwise NVIDIA NIM
+    // (Nemotron 3 Nano Omni actor). Explicit providers always win.
+    let provider;
+    if (requested === "deepseek")
+        provider = "deepseek";
+    else if (requested === "nim" || requested === "nvidia")
+        provider = "nim";
+    else if (requested === "openrouter")
+        provider = "openrouter";
+    else if (requested === "ollama")
+        provider = "ollama";
+    else if (requested === "compatible" || requested === "custom" || requested === "openai" || requested === "openai-compatible") {
+        provider = "compatible";
+    }
+    else
+        provider = deepseekKey ? "deepseek" : nvidiaKey ? "nim" : "none";
+    const deepseekBaseURL = (process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com").trim();
+    const deepseekModel = (process.env.OPENDIVE_MODEL || "deepseek-flash").trim();
+    const nimBaseURL = (process.env.NVIDIA_BASE_URL || "https://integrate.api.nvidia.com/v1").trim();
+    const nimModel = (process.env.OPENDIVE_NIM_MODEL || "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning").trim();
+    const explicitBaseURL = (process.env.OPENDIVE_BASE_URL || "").trim().replace(/\/+$/, "");
+    const explicitModel = (process.env.OPENDIVE_MODEL || "").trim();
+    const openrouterBaseURL = explicitBaseURL || exports.OPENROUTER_DEFAULT_BASE_URL;
+    const ollamaBaseURL = explicitBaseURL || exports.OLLAMA_DEFAULT_BASE_URL;
+    const compatibleBaseURL = explicitBaseURL;
+    let apiKey = "";
+    let baseURL = deepseekBaseURL;
+    let model = deepseekModel;
+    if (provider === "deepseek") {
+        apiKey = deepseekKey;
+        baseURL = explicitBaseURL || deepseekBaseURL;
+        model = deepseekModel;
+    }
+    else if (provider === "nim") {
+        apiKey = nvidiaKey;
+        baseURL = nimBaseURL;
+        model = nimModel;
+    }
+    else if (provider === "openrouter") {
+        apiKey = genericKey || openrouterKey;
+        baseURL = openrouterBaseURL;
+        model = explicitModel || "deepseek/deepseek-chat";
+    }
+    else if (provider === "ollama") {
+        // Local Ollama ignores the key, but the OpenAI client requires a non-empty one.
+        apiKey = genericKey || "ollama";
+        baseURL = ollamaBaseURL;
+        model = explicitModel || "qwen2.5vl:7b";
+    }
+    else if (provider === "compatible") {
+        const loopback = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)/i.test(compatibleBaseURL);
+        apiKey = genericKey || (loopback ? "not-needed" : "");
+        baseURL = compatibleBaseURL;
+        model = explicitModel || "gpt-4o-mini";
+    }
+    // Local whisper.cpp (server keeps the model loaded so clips take ~0.3-0.5 s).
+    const dataHome = process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share");
+    const whisperDir = path.join(dataHome, "voxdeck", "whisper");
+    const existsFile = (p) => {
+        try {
+            return fs.statSync(p).isFile();
+        }
+        catch {
+            return false;
+        }
+    };
+    const whisperServerCandidates = [
+        process.env.OPENDIVE_WHISPER_SERVER || "",
+        path.join(whisperDir, "whisper-server"),
+        path.join(repoRoot, "whisper", "whisper-server"),
+    ].filter(Boolean);
+    const whisperModelCandidates = [
+        process.env.OPENDIVE_WHISPER_MODEL || "",
+        // tiny.en transcribes short commands in ~0.45 s on CPU vs ~1.0 s for base.en.
+        path.join(whisperDir, "ggml-tiny.en.bin"),
+        path.join(whisperDir, "ggml-base.en.bin"),
+        path.join(repoRoot, "whisper", "ggml-tiny.en.bin"),
+        path.join(repoRoot, "whisper", "ggml-base.en.bin"),
+    ].filter(Boolean);
+    const whisperServerBin = whisperServerCandidates.find(existsFile) || "";
+    const whisperModel = whisperServerBin ? whisperModelCandidates.find(existsFile) || "" : "";
+    const whisperPort = numberEnv("OPENDIVE_WHISPER_PORT", 8178, 1024, 65535);
+    const whisperAvailable = Boolean(whisperServerBin && whisperModel);
+    // Realtime live providers. Gemini Live is preferred, then OpenRouter, then
+    // OpenAI Realtime. Keys are optional; without one we use the local Whisper +
+    // planner loop path.
+    const geminiApiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "").trim();
+    const openaiApiKey = (process.env.OPENAI_API_KEY || "").trim();
+    const openrouterApiKey = openrouterKey;
+    const liveRequested = (process.env.OPENDIVE_LIVE_PROVIDER || "auto").trim().toLowerCase();
+    let liveProvider = "none";
+    if (liveRequested === "gemini")
+        liveProvider = geminiApiKey ? "gemini" : "none";
+    else if (liveRequested === "openai")
+        liveProvider = openaiApiKey ? "openai" : "none";
+    else if (liveRequested === "openrouter")
+        liveProvider = openrouterApiKey ? "openrouter" : "none";
+    else
+        liveProvider = geminiApiKey ? "gemini" : openrouterApiKey ? "openrouter" : openaiApiKey ? "openai" : "none";
+    // Speech-to-text selection: auto prefers local Whisper when installed, then
+    // DeepSeek ASR, then NVIDIA NIM Omni. OPENDIVE_VOICE_ASR_PROVIDER forces one.
+    const asrRequested = (process.env.OPENDIVE_VOICE_ASR_PROVIDER || "auto").trim().toLowerCase();
+    const deciderRequested = (process.env.OPENDIVE_DECIDER || "local").trim().toLowerCase();
+    let voiceAsrProvider = "none";
+    if (asrRequested === "moonshine")
+        voiceAsrProvider = process.env.OPENDIVE_ASR_TOKEN ? "moonshine" : "none";
+    else if (asrRequested === "whisper" || asrRequested === "local")
+        voiceAsrProvider = whisperAvailable ? "whisper" : "none";
+    else if (asrRequested === "deepseek")
+        voiceAsrProvider = deepseekKey ? "deepseek" : "none";
+    else if (asrRequested === "nim" || asrRequested === "nvidia")
+        voiceAsrProvider = nvidiaKey ? "nim" : "none";
+    else
+        voiceAsrProvider = whisperAvailable ? "whisper" : deepseekKey ? "deepseek" : nvidiaKey ? "nim" : "none";
+    return {
+        repoRoot,
+        configDir,
+        provider,
+        providerRequested: requested,
+        apiKey,
+        baseURL,
+        model,
+        verifierModel: (process.env.NVIDIA_VERIFIER_MODEL || "nvidia/nemotron-3.5-super-vl-120b-a12b").trim(),
+        nvidiaApiKey: nvidiaKey,
+        nvidiaBaseURL: nimBaseURL,
+        deepseekApiKey: deepseekKey,
+        deepseekBaseURL: deepseekBaseURL,
+        compatibleApiKey: genericKey,
+        voiceConfigured: voiceAsrProvider !== "none",
+        voiceAutoSubmit: boolEnv("OPENDIVE_VOICE_AUTOSTART", true),
+        voiceAsrProvider,
+        voiceAsrModel: (process.env.OPENDIVE_VOICE_ASR_MODEL || "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning").trim(),
+        whisperServerBin,
+        whisperModel,
+        whisperPort,
+        geminiApiKey,
+        geminiLiveModel: (process.env.OPENDIVE_GEMINI_LIVE_MODEL || "gemini-4-live").trim(),
+        openaiApiKey,
+        openaiRealtimeModel: (process.env.OPENDIVE_OPENAI_REALTIME_MODEL || "gpt-realtime-2.1").trim(),
+        openrouterApiKey,
+        openrouterLiveModel: (process.env.OPENDIVE_OPENROUTER_LIVE_MODEL || "google/gemini-3.8-live").trim(),
+        liveProvider,
+        liveConfigured: liveProvider !== "none",
+        offlineDemo: boolEnv("OPENDIVE_OFFLINE_DEMO", false),
+        alwaysListen: boolEnv("OPENDIVE_ALWAYS_LISTEN", false),
+        glassLevel: numberEnv("OPENDIVE_GLASS_LEVEL", 35, 0, 100),
+        voiceInput: (process.env.OPENDIVE_AUDIO_INPUT || "default").trim(),
+        voiceMaxMs: numberEnv("OPENDIVE_VOICE_MAX_MS", 15000, 1000, 60000),
+        voiceSilenceMs: numberEnv("OPENDIVE_VOICE_SILENCE_MS", 400, 200, 5000),
+        voiceStartTimeoutMs: numberEnv("OPENDIVE_VOICE_START_TIMEOUT_MS", 8000, 1000, 30000),
+        captureFps: numberEnv("OPENDIVE_CAPTURE_FPS", 4, 1, 15),
+        // Default to native 1080p frames so model coordinates map 1:1 with the screen.
+        captureWidth: numberEnv("OPENDIVE_CAPTURE_WIDTH", 1920, 640, 2560),
+        captureHeight: numberEnv("OPENDIVE_CAPTURE_HEIGHT", 1080, 480, 1600),
+        jpegQuality: numberEnv("OPENDIVE_JPEG_QUALITY", 75, 30, 95),
+        maxSteps: numberEnv("OPENDIVE_MAX_STEPS", 25, 1, 100),
+        settleMs: numberEnv("OPENDIVE_SETTLE_MS", 250, 0, 5000),
+        confirm: boolEnv("OPENDIVE_CONFIRM", true),
+        virtual: boolEnv("OPENDIVE_VIRTUAL", false),
+        saveFrames: boolEnv("OPENDIVE_SAVE_FRAMES", false),
+        deepseekConfigured: deepseekKey.length > 0,
+        nvidiaConfigured: nvidiaKey.length > 0,
+        actorConfigured: provider === "deepseek"
+            ? deepseekKey.length > 0
+            : provider === "nim"
+                ? nvidiaKey.length > 0
+                : provider === "ollama"
+                    ? baseURL.length > 0 && model.length > 0
+                    : provider === "openrouter" || provider === "compatible"
+                        ? apiKey.length > 0 && baseURL.length > 0 && model.length > 0
+                        : false,
+        deciderBackend: deciderRequested === "structured"
+            ? "structured"
+            : deciderRequested === "jev"
+                ? "jev"
+                : deciderRequested === "openrouter-jev"
+                    ? "openrouter-jev"
+                    : "local",
+        deciderTimeoutMs: numberEnv("OPENDIVE_DECIDER_TIMEOUT_MS", 1500, 50, 10_000),
+        typesafeApiKey: (process.env.TYPESAFE_API_KEY || "").trim(),
+        typesafeBaseUrl: (process.env.TYPESAFE_BASE_URL || "https://api.typesafe.ai/v1").trim().replace(/\/+$/, ""),
+        streamPlanner: boolEnv("OPENDIVE_STREAM_PLANNER", provider === "deepseek"),
+    };
+}
+function portalStatePath(configDir) {
+    return path.join(configDir, "portal-session.json");
+}
+function loadPortalState(configDir) {
+    try {
+        const raw = fs.readFileSync(portalStatePath(configDir), "utf8");
+        const parsed = JSON.parse(raw);
+        return { restoreToken: typeof parsed.restoreToken === "string" ? parsed.restoreToken : undefined, savedAt: parsed.savedAt };
+    }
+    catch {
+        return {};
+    }
+}
+function savePortalState(configDir, state) {
+    try {
+        fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
+        const file = portalStatePath(configDir);
+        fs.writeFileSync(file, JSON.stringify({ ...state, savedAt: Date.now() }, null, 2), { encoding: "utf8", mode: 0o600 });
+        fs.chmodSync(file, 0o600);
+    }
+    catch {
+        // Non-fatal: the next run will simply ask for portal consent again.
+    }
+}

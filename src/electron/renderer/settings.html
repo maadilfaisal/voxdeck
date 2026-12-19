@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+    <title>VoxDeck Settings</title>
+    <link rel="stylesheet" href="settings.css" />
+    <link rel="stylesheet" href="onboarding.css" />
+  </head>
+  <body>
+    <main class="glass" id="glass">
+      <header class="head">
+        <div class="brand">
+          <span class="orb" aria-hidden="true"><span></span></span>
+          <div>
+            <h1>Settings</h1>
+            <p id="activeLine" class="sub">Loading...</p>
+          </div>
+        </div>
+        <button id="close" class="close" type="button" title="Close (Esc)" aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6 L18 18 M18 6 L6 18" /></svg>
+        </button>
+      </header>
+
+      <div class="scroll">
+        <section class="card" style="--i: 0">
+          <div class="card-head">
+            <h2>Provider</h2>
+            <span class="chip" id="liveChip">...</span>
+          </div>
+          <p class="note">Pick one provider here or in the setup guide. The fields below change with the provider you select.</p>
+          <div class="preset-grid" id="settingsPresets" role="listbox" aria-label="Provider presets"></div>
+          <div class="preset-detail" id="settingsPresetDetail">
+            <div class="preset-fields" id="settingsPresetFields"></div>
+            <p class="note preset-desc" id="settingsPresetDesc"></p>
+            <p class="note" id="settingsPresetCodex" hidden></p>
+            <p class="note error-note" id="settingsPresetError" hidden></p>
+            <div class="chrome-actions">
+              <button id="applyPreset" class="btn primary" type="button">Apply provider</button>
+            </div>
+          </div>
+          <p class="note" id="keyStorageNote">Keys stay on this device.</p>
+          <p class="note" id="discoveryNote" hidden></p>
+          <span class="hint" id="actorProviderLabel" hidden></span>
+        </section>
+
+        <section class="card" style="--i: 1">
+          <div class="card-head">
+            <h2>Appearance</h2>
+            <span class="hint" id="glassLabel">Balanced</span>
+          </div>
+          <div class="glass-control">
+            <span class="glass-end">Solid</span>
+            <input id="glassRange" class="range" type="range" min="0" max="100" step="1" value="35" aria-label="Surface style from solid to liquid glass" />
+            <span class="glass-end">Liquid glass</span>
+          </div>
+          <p class="note">Applies to the island and settings panel together.</p>
+        </section>
+
+        <section class="card" style="--i: 3">
+          <div class="card-head">
+            <h2>Voice and capture</h2>
+            <span class="chip" id="voiceChip">...</span>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-title">Always listen on launch</div>
+              <div class="toggle-sub">Start the live session automatically when VoxDeck opens.</div>
+            </div>
+            <button id="alwaysListen" class="toggle" type="button" role="switch" aria-checked="false" title="Always listen">
+              <span class="knob"></span>
+            </button>
+          </div>
+          <div class="grid2">
+            <label class="field">
+              <span>Microphone source</span>
+              <input id="voiceInput" type="text" spellcheck="false" autocomplete="off" aria-describedby="microphone-source-help" />
+              <small id="microphone-source-help">default uses the built-in mic when available. Enter system to use Ubuntu’s selected mic. Pause and resume listening to switch.</small>
+            </label>
+            <div class="field">
+              <span>Speech-to-text</span>
+              <div class="readonly" id="voiceAsr">...</div>
+            </div>
+          </div>
+          <div class="field">
+            <span>Capture</span>
+            <div class="readonly" id="captureInfo">...</div>
+          </div>
+        </section>
+
+        <section class="card" id="chromeA11yCard" style="--i: 4" hidden>
+          <div class="card-head">
+            <h2>Chrome accessibility</h2>
+            <span class="chip off" id="chromeA11yChip">Action needed</span>
+          </div>
+          <p class="note" id="chromeA11yNote"></p>
+          <p class="note" id="chromeA11yFlag"></p>
+          <p class="note" id="chromeA11yConfirm">Enabling accessibility restarts Chrome and reopens your tabs. Save anything important in Chrome first.</p>
+          <div class="chrome-actions">
+            <button id="chromeA11yEnable" class="btn primary" type="button">Enable Chrome accessibility</button>
+          </div>
+        </section>
+
+        <section class="card" style="--i: 4">
+          <div class="card-head">
+            <h2>Today's session</h2>
+            <span class="hint" id="sessionMeta"></span>
+          </div>
+          <div class="session-row">
+            <span id="historyCount">0 entries</span>
+            <button id="clearHistory" class="btn subtle" type="button">Clear session</button>
+          </div>
+          <div class="shortcuts" id="shortcuts"></div>
+        </section>
+
+        <section class="card" style="--i: 5">
+          <div class="card-head">
+            <h2>Permissions and environment</h2>
+            <span class="chip off" id="permChip">Checking...</span>
+          </div>
+          <div class="checks" id="permChecks"></div>
+          <div class="checks-actions">
+            <button id="permRefresh" class="btn subtle" type="button">Refresh checks</button>
+          </div>
+        </section>
+
+        <section class="card" style="--i: 5">
+          <div class="card-head">
+            <h2>Updates</h2>
+            <span class="chip off" id="updateChip">Idle</span>
+          </div>
+          <div class="update-row">
+            <div>
+              <div class="toggle-title">VoxDeck <span id="version">0.3.0</span></div>
+              <div class="toggle-sub" id="updateMessage">Check for a newer release from GitHub.</div>
+            </div>
+            <div class="update-actions">
+              <button id="updateCheck" class="btn subtle" type="button">Check</button>
+              <button id="updateDownload" class="btn primary" type="button" hidden>Download</button>
+              <button id="updateInstall" class="btn primary" type="button" hidden>Install and restart</button>
+            </div>
+          </div>
+          <div class="update-progress" id="updateProgress" hidden><span id="updateBar"></span></div>
+          <p class="note">Your keys, preferences, and today's session stay on this device across updates.</p>
+        </section>
+
+        <div class="footer-note">
+          <span>VoxDeck <span id="versionFooter">0.3.0</span></span>
+          <span>Keys never leave this machine except to their provider.</span>
+        </div>
+      </div>
+
+      <footer class="actions">
+        <span id="saveNote" class="save-note">Changes saved.</span>
+        <button id="save" class="btn primary" type="button">Save changes</button>
+      </footer>
+    </main>
+    <script src="settings.js"></script>
+  </body>
+</html>
