@@ -427,7 +427,7 @@ class PortalExecutor {
         this.clickHoldMs = opts.clickHoldMs ?? 30;
         this.doubleClickGapMs = opts.doubleClickGapMs ?? 70;
         this.dragSteps = Math.max(2, opts.dragSteps ?? 8);
-        this.moveSteps = Math.max(1, opts.moveSteps ?? 9);
+        this.moveSteps = Math.max(1, opts.moveSteps ?? 1);
         this.moveStepMs = Math.max(1, opts.moveStepMs ?? 14);
         // Start from screen center so the first cursor travel is also visible.
         this.lastPointer = { x: Math.round(this.width / 2), y: Math.round(this.height / 2) };

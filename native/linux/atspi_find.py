@@ -421,7 +421,7 @@ def field_record(node, role, name):
     }
 
 
-def focused_info(desktop, ignored=None, wayland=False):
+def focused_info(desktop, ignored=None, wayland=False, quick=False):
     """Return the focused control and password-like visible fields in the active window."""
     if ignored is None:
         ignored = ignored_pids()
@@ -435,7 +435,7 @@ def focused_info(desktop, ignored=None, wayland=False):
     fields = []
     seen = set()
 
-    def walk(node, depth=0):
+    def walk(node, depth=0, path=""):
         if depth > MAX_DEPTH or budget[0] <= 0:
             return
         budget[0] -= 1
@@ -444,7 +444,7 @@ def focused_info(desktop, ignored=None, wayland=False):
         except Exception:
             return
         for i in range(count):
-            if budget[0] <= 0:
+            if budget[0] <= 0 or (quick and focused[0]):
                 return
             try:
                 child = node.get_child_at_index(i)
@@ -462,13 +462,16 @@ def focused_info(desktop, ignored=None, wayland=False):
                 if is_focus or pw:
                     rec = field_record(child, role, name)
                     if is_focus and focused[0] is None:
+                        rec["editable"] = has_state(states, "EDITABLE") and has_state(states, "ENABLED")
+                        rec["control"] = control_token(child, scope_token + path + "/" + str(i) + role)
+                        rec["terminal"] = bool(re.search(r"terminal|console|konsole|kitty|alacritty|wezterm|tilix|xterm|ghostty", node_name(scope_app), re.I))
                         focused[0] = rec
                     if pw:
                         key = (rec["name"], tuple(rec["box"] or []), role)
                         if key not in seen:
                             seen.add(key)
                             fields.append(rec)
-            walk(child, depth + 1)
+            walk(child, depth + 1, path + "/" + str(i))
 
     walk(root)
     result["focused"] = focused[0]
@@ -569,7 +572,7 @@ def run_query(
                     hidden = not (
                         states.contains(Atspi.StateType.SHOWING)
                         and states.contains(Atspi.StateType.VISIBLE)
-                        and states.contains(Atspi.StateType.ENABLED)
+                        and (states.contains(Atspi.StateType.ENABLED) or states.contains(Atspi.StateType.SENSITIVE))
                     )
             except Exception:
                 hidden = False
@@ -618,7 +621,7 @@ def run_query(
                     hidden = not (
                         states.contains(Atspi.StateType.SHOWING)
                         and states.contains(Atspi.StateType.VISIBLE)
-                        and states.contains(Atspi.StateType.ENABLED)
+                        and (states.contains(Atspi.StateType.ENABLED) or states.contains(Atspi.StateType.SENSITIVE))
                     )
             except Exception:
                 hidden = False
@@ -830,7 +833,7 @@ def serve_loop():
                 if op == "apps":
                     response = {"id": req_id, "ok": True, "apps": list_apps(desktop, ignored)}
                 elif op == "focused":
-                    response = {"id": req_id, "ok": True, "match": focused_info(desktop, ignored, wayland)}
+                    response = {"id": req_id, "ok": True, "match": focused_info(desktop, ignored, wayland, quick=req.get("quick") is True)}
                 elif op == "find":
                     hits = run_query(
                         desktop, "find", query=req.get("target") or "",

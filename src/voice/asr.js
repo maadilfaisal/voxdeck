@@ -69,11 +69,87 @@ function cleanTranscript(raw) {
     }
     // Push-to-talk already establishes that the user is addressing VoxDeck.
     // Strip an optional wake prefix when the model keeps it.
-    text = text.replace(/^(?:hey\s+|ok(?:ay)?\s+)?opendive[,!.\s]+/i, "").trim();
+    text = text.replace(/^(?:hey\s+|ok(?:ay)?\s+)?(?:opendive|vox ?deck)[,!.\s]+/i, "").trim();
     if (!text || /^empty[.!]?$/i.test(text) || /^\[(?:empty|silence|no speech)\]/i.test(text))
         return "";
+    // Whisper can echo an entire short utterance during trailing silence.
+    // Restrict collapse to a complete, repeated command. Never edit dictation.
+    const words = text.replace(/[.,!?;\s]+/g, " ").trim();
+    const echoed = /^(stop(?: listening| now| everything)?|cancel(?: task)?|pause listening|go to sleep|zoom (?:in|out)|scroll (?:up|down)|(?:next|previous) tab|press enter)(?: \1)+$/i.exec(words);
+    if (echoed) return echoed[1];
+    // Normalize only speech, never user-supplied URLs, search terms or dictation.
+    const tab = /^(next|previous) browser tab$/i.exec(words);
+    if (tab) return tab[1] + " tab";
+    const launch = /^(open [a-z0-9-]+)(?: \1)+$/i.exec(words);
+    if (launch) return launch[1];
+    if (/^open (?:google chrome|chrome|firefox|browser)\b/i.test(text)) {
+        text = text.replace(/^(open (?:google chrome|chrome|firefox|browser)[,;. ]+(?:(?:and then|and|then) )?)(Open[\w.-]+\.[a-z]{2,24})(?=\s|$|[.,!?])/i,
+            (all, prefix, host) => /^Open[A-Z]/.test(host) && require("../platform/sequence").knownHost(host.slice(4)) ? prefix + "open " + host.slice(4) : all);
+    }
+    text = text.replace(/^open file(?=[,; ]+(?:and |then )+open )/i, "Open Files");
     return text;
 }
+
+// Keep disputed literal text in the island for review instead of executing it.
+// Ignore sentence formatting but keep word boundaries and operators.
+function needsReview(text, alternative, weak) {
+    if (ambiguousStop(text)) return true;
+    if (!weak && require("../platform/calculator").parse(text)?.equation) return false;
+    if (!weak && (/^automatic mode[.!?]*$/i.test(text) || require("./context").shorthand(text, false))) return false;
+    // Short fragments and failed app names should never become free-form
+    // instructions to a visual planner. Preserve recognized local shortcuts.
+    if (text && text.length <= 100 && !/^(?:stop|cancel|pause listening|go to sleep)\b/i.test(text) &&
+        (/^open (?:chrome|firefox|browser)\b.*\b(?:and|then)\b/i.test(text) || /^open [\w '-]+[.!?]*$/i.test(text) ||
+         (/^\S+(?: \S+)?$/.test(text) && !/^(?:click|select|play|find|show|focus|type|write|dictate|search|google) /i.test(text)))) {
+        const router = require("../platform/sequence");
+        if (!router.plan(text)?.steps && !require("../core/policy").parseLocalCommand(text) &&
+            !router.controls(text)) return true;
+    }
+    if (!/^(?:(?:can|could|would|will) you )?(?:please[, ]+)?(?:type|write|dictate|google)\b|\b(?:search|look up)\s|\b(?:and|then) (?:type|write|dictate)\b/i.test(text)) return false;
+    const normalize = s => s.toLowerCase().replace(/[.!?]+$/, "").replace(/[,;:]?\s+/g, " ").trim();
+    return !!weak || typeof alternative !== "string" ||
+        normalize(text) !== normalize(cleanTranscript(alternative));
+}
+// A second recognizer may recover a destination only when the same
+// browser and explicit hostname were heard. Never invent a host or new step.
+function reconcile(text, response) {
+    const alt = cleanTranscript(response.alternative);
+    if (!alt) return {text, weak: response.weak};
+    const router = require("../platform/sequence");
+    const browser = /^open (?:google )?(chrome|firefox|browser)\b/i;
+    const first = browser.exec(text), second = browser.exec(alt);
+    if (first && second && first[1].toLowerCase() === second[1].toLowerCase() &&
+        !router.plan(text) && !/\b(?:search|click|close|send|buy|delete)\b/i.test(text)) {
+        const route = router.plan(alt);
+        const step = route?.steps?.[0];
+        const normalize = s => s.toLowerCase().replace(/[.,!?]/g, "").trim();
+        const target = normalize(alt).replace(/ (?:on it|on there|there)$/, "");
+        const original = normalize(text);
+        // The complete destination and request must agree. Only tolerate
+        // one extra trailing recognition artifact after a supported task.
+        if (route?.steps?.length === 1 && !route.tail && step.kind === "site" &&
+            !step.query && step.url.pathname === "/" &&
+            text.toLowerCase().split(/[\s,;!?]+/).includes(step.url.hostname) &&
+            target !== normalize(alt) && original.startsWith(target + " ") &&
+            /^[a-z]+$/.test(original.slice(target.length + 1)))
+            return {text:alt, weak:false};
+    }
+    // A low score for one token in a longer phrase can block an otherwise
+    // identical search. Require two independent readings of the entire phrase.
+    if (response.score >= .45 && /\bsearch\b/i.test(text)) {
+        const route = router.plan(text);
+        if (route?.steps?.length === 1 && !route.tail && route.steps[0].query?.trim().includes(" "))
+            return {text, weak:false};
+    }
+    return {text, weak:response.weak};
+}
+exports.reconcile = reconcile;
+function ambiguousStop(text) {
+    // With no task or target, repeated "start" can be a misheard stop.
+    return /^start(?:[.!?, ]+start)+[.!?, ]*$/i.test(text);
+}
+exports.ambiguousStop = ambiguousStop;
+exports.needsReview = needsReview;
 class NimTranscriber {
     model;
     baseURL;
@@ -364,10 +440,10 @@ function createTranscriber(opts) {
             throw new recorder_1.VoiceError("Reopen VoxDeck to start local speech.", "server");
         return {
             model: "Moonshine Base",
-            async transcribe(wav, {signal, preview=false}={}) {
+            async transcribe(wav, {signal, preview=false, partial=false, dictation=false}={}) {
                 const started = Date.now();
                 const timeout = AbortSignal.timeout(preview ? 3000 : 13000);
-                const endpoint = preview ? "/preview" : "/recognize";
+                const endpoint = partial ? "/partial" : preview ? "/preview" : dictation ? "/dictate" : "/recognize";
                 const res = await fetch("http://127.0.0.1:"+port+endpoint, {
                     method:"POST", redirect:"error", body:wav,
                     headers:{"Content-Type":"audio/wav", "Authorization":"Bearer "+key},
@@ -375,8 +451,15 @@ function createTranscriber(opts) {
                 });
                 if (!res.ok) throw new recorder_1.VoiceError("Local speech recognition failed. Please try again.", "server");
                 const response = await res.json();
-                const text = cleanTranscript(response.text);
-                return {text, latencyMs:Date.now()-started, model:response.model || "Moonshine Base"};
+                // Keep dictated words out of command cleanup. In one-shot
+                // typing only, remove the decoder's added final sentence dot.
+                let text = dictation || partial ? response.text.trim() : cleanTranscript(response.text);
+                if (response.literal && !dictation && /^type /i.test(text))
+                    text = text.replace(/(?<!\.)\.$/, "");
+                const resolved = preview || response.literal || dictation ? {text} : reconcile(text, response);
+                return {text:resolved.text, latencyMs:Date.now()-started, model:response.model || "Moonshine Base",
+                    review: !preview && !response.literal && !dictation &&
+                        needsReview(resolved.text, response.alternative, resolved.weak)};
             }
         };
     }

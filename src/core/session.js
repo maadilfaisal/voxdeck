@@ -322,6 +322,7 @@ class AgentSession {
                 });
                 if (signal.aborted || result.error === "aborted")
                     return this.finishStopped(step);
+                if (!result.ok) return {ok:false,reason:result.error || "Action failed",steps:step,history:this.history,decision:"error"};
                 // ---------- settle + fetch a post-action observation ----------
                 await abortableSleep(settleMs, signal);
                 let next = this.opts.frames.latest();

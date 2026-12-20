@@ -59,6 +59,26 @@ function rms16le(pcm, byteOffset = 0, sampleCount) {
     }
     return Math.sqrt(sum / count);
 }
+// Reuse a padded endpoint only for silence or stationary broadband hiss.
+// Require the pre-speech baseline, stable energy and noise-like zero crossings
+// in every 10 ms block. A soft voiced ending must trigger a full decode.
+function quietTailFrame(frame, threshold, floor) {
+    const level = rms16le(frame);
+    if (level < Math.min(90, threshold / 2)) return true;
+    if (floor < 90 || floor > 350 || level < floor * .7 || level > floor * 1.32)
+        return false;
+    let crossings = 0;
+    for (let i = 2; i < frame.length; i += 2)
+        crossings += (frame.readInt16LE(i) < 0) !== (frame.readInt16LE(i - 2) < 0);
+    const rate = crossings / (frame.length / 2 - 1);
+    return rate >= .34 && rate <= .66;
+}
+function quietTail(tail, collector) {
+    for (let i = 0; i < tail.length; i += 320)
+        if (!quietTailFrame(tail.subarray(i, i + 320), collector.threshold, collector.noiseFloor))
+            return false;
+    return true;
+}
 /** Fraction of samples pinned at the int16 rails (clipping/distortion). */
 function clippingRatio(pcm) {
     const samples = Math.floor(pcm.length / 2);
@@ -108,6 +128,8 @@ class VoiceActivityCollector {
         // -45 dBFS (RMS ~185 on int16) like Freefall's EnergyVAD, so quiet speech
         // still reaches the model; the adaptive noise floor raises it when needed.
         this.threshold = opts.speechThreshold ?? 185;
+        this.isDictating = opts.isDictating;
+        this.quietStart = opts.speechThreshold == null && opts.overlapLocalFinal;
         this.loudNeeded = Math.max(1, opts.speechFramesNeeded ?? 3);
         this.silenceSamplesLimit = Math.round(((opts.silenceMs ?? 400) * this.sampleRate) / 1000);
         this.maxSamples = Math.round(((opts.maxMs ?? 15000) * this.sampleRate) / 1000);
@@ -149,7 +171,11 @@ class VoiceActivityCollector {
                 this.noiseFloor = sorted[Math.floor(sorted.length * 0.2)];
             }
         }
-        const effectiveThreshold = Math.max(this.threshold, this.noiseFloor * 1.7);
+        // In an established quiet room, let a soft initial syllable start
+        // capture. Keep the normal endpoint threshold once speech is active.
+        const softStart = this.quietStart && !this.speaking &&
+            this.recentRms.length >= 8 && this.noiseFloor < 40;
+        const effectiveThreshold = Math.max(softStart ? 125 : this.threshold, this.noiseFloor * 1.7);
         const loud = rms >= effectiveThreshold;
         if (!this.speaking) {
             this.preRoll.push(frame);
@@ -157,6 +183,11 @@ class VoiceActivityCollector {
                 this.preRoll.shift();
             this.loudRun = loud ? this.loudRun + 1 : 0;
             if (this.loudRun >= this.loudNeeded) {
+                // Sample the mode at onset, not collector creation. The previous
+                // "start dictation" can still be decoding when we reset.
+                this.dictation = !!this.isDictating?.();
+                if (this.dictation)
+                    this.silenceSamplesLimit = Math.min(this.silenceSamplesLimit, Math.round(.33 * this.sampleRate));
                 this.speaking = true;
                 this.speechStarted = true;
                 event.speechStarted = true;
@@ -182,7 +213,7 @@ class VoiceActivityCollector {
             else {
                 this.silentSamples += this.frameSamples;
             }
-            const extraPause = this.collected.length * this.frameSamples > this.sampleRate * 2.6
+            const extraPause = !this.dictation && this.collected.length * this.frameSamples > this.sampleRate * 2.6
                 && this.silenceSamplesLimit <= this.sampleRate * 0.7 ? 0.15 * this.sampleRate : 0;
             if (this.silentSamples >= this.silenceSamplesLimit + extraPause) {
                 this.stopped = true;
@@ -338,12 +369,13 @@ class ContinuousVoiceListener {
         const c=this.collector, o=this.opts;
         const preview = o.previewTranscribe || o.earlyTranscribe;
         if (!o.onPartial || !preview || !c.isSpeaking || c.done || this.previewBusy ||
-            c.trailingSilenceMs>60 || c.utteranceMs<480 || (this.lastPreview||0)+Math.max(420, c.utteranceMs*0.16)>Date.now()) return;
+            c.trailingSilenceMs>60 || c.utteranceMs<480 ||
+            (this.lastPreview||0)+Math.max(c.dictation ? 190 : 300, Math.min(450, c.utteranceMs*0.08))>Date.now()) return;
         this.previewBusy=true;
         this.lastPreview=Date.now();
         const wav=encodeWav(c.pcm(),this.sampleRate,1);
         preview(wav,{}).then(res=>{
-            if(!this.stopped && c===this.collector && res?.text) o.onPartial(res.text);
+            if(!this.stopped && c===this.collector && res?.text) o.onPartial(res.text, res.model);
         }).catch(()=>{}).finally(()=>{this.previewBusy=false;});
     }
     maybeStartEarlyTranscription() {
@@ -356,13 +388,13 @@ class ContinuousVoiceListener {
         if (this.earlyCurrent && collector.speechResumes !== this.earlyCurrent.resumeCountAtStart) {
             this.discardEarly();
         }
-        if (this.earlyCurrent || this.earlyAttempts >= 2)
+        if (this.earlyCurrent || this.earlyAttempts >= (collector.dictation ? 4 : 2))
             return;
         const silenceMs = o.silenceMs ?? 400;
         const leadMs = Math.max(0, o.earlyTranscribeLeadMs ?? 140);
         const frameMs = (collector.frameSamples * 1000) / this.sampleRate;
         // About six quiet blocks or 140 ms before the silence stop, whichever is earlier.
-        const triggerMs = o.overlapLocalFinal ? 240 : Math.max(frameMs, Math.min(silenceMs - leadMs, frameMs * 6));
+        const triggerMs = o.overlapLocalFinal ? (collector.dictation ? 120 : 240) : Math.max(frameMs, Math.min(silenceMs - leadMs, frameMs * 6));
         if (collector.trailingSilenceMs < triggerMs)
             return;
         if (collector.utteranceMs > (o.earlyTranscribeMaxMs ?? 10500))
@@ -374,10 +406,17 @@ class ContinuousVoiceListener {
         if (o.overlapLocalFinal) {
             const base = collector.silenceSamplesLimit;
             const projected = pcm.length / 2 - collector.silentSamples + base;
-            const extra = projected > this.sampleRate * 2.6 && base <= this.sampleRate * .7 ? .15 * this.sampleRate : 0;
+            const extra = !collector.dictation && projected > this.sampleRate * 2.6 && base <= this.sampleRate * .7 ? .15 * this.sampleRate : 0;
             pad = Math.max(0, Math.ceil((base + extra - collector.silentSamples) / collector.frameSamples) * collector.frameBytes);
         }
-        const wav = encodeWav(pad ? Buffer.concat([pcm, Buffer.alloc(pad)]) : pcm, this.sampleRate, 1);
+        const filler = Buffer.alloc(pad);
+        // Avoid an abrupt cut to digital silence on a noisy microphone.
+        // Repeat only verified background, never a voiced or tonal ending.
+        if (pad && collector.noiseFloor >= 90) {
+            const background = pcm.subarray(-collector.frameBytes * 4);
+            if (quietTail(background, collector)) filler.fill(background);
+        }
+        const wav = encodeWav(pad ? Buffer.concat([pcm, filler]) : pcm, this.sampleRate, 1);
         const controller = new AbortController();
         const resumeCountAtStart = collector.speechResumes;
         this.earlyAttempts += 1;
@@ -387,7 +426,7 @@ class ContinuousVoiceListener {
             .then((res) => {
             if (controller.signal.aborted)
                 return null;
-            return { text: String(res?.text ?? ""), latencyMs: res?.latencyMs, model: res?.model };
+            return { text: String(res?.text ?? ""), latencyMs: res?.latencyMs, model: res?.model, dictation: res?.dictation, review: res?.review === true };
         })
             .catch(() => null);
         this.earlyCurrent = { controller, promise, resumeCountAtStart, pcmBytes:pcm.length, pad };
@@ -417,9 +456,7 @@ class ContinuousVoiceListener {
             const tail = c.pcm().subarray(current.pcmBytes);
             let valid = c.reason === "silence" && tail.length === current.pad;
             // A low-level final consonant may be below the endpoint threshold.
-            for (let i = 0; valid && i < tail.length; i += 320)
-                valid = rms16le(tail.subarray(i, i + 320)) < Math.min(90, c.threshold / 2);
-            if (!valid) {
+            if (!valid || !quietTail(tail, c)) {
                 this.discardEarly();
                 return undefined;
             }

@@ -56,7 +56,7 @@ def start_voice(stack, env, runtime):
     if not port.isdigit():
         raise RuntimeError("Speech worker failed. Rerun bash scripts/install.sh.")
     env.update(OPENDIVE_WHISPER_PORT=port.decode(), OPENDIVE_VOICE_ASR_PROVIDER="moonshine",
-               OPENDIVE_FINAL_ASR_LABEL="Whisper Small English")
+               OPENDIVE_FINAL_ASR_LABEL="Parakeet + Whisper" if (ROOT / "models/parakeet/encoder.int8.onnx").exists() else "Whisper Small English")
     return [server, worker]
 
 

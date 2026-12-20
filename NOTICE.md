@@ -7,5 +7,6 @@ VoxDeck adds Ubuntu-specific activation and launch helpers, multi-step local rou
 Dependencies and model weights keep their respective licenses. They are downloaded separately.
 
 - [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and [Whisper](https://github.com/openai/whisper) provide final recognition. The [Small English quantized model](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-small.en-q5_1.bin) is fetched by digest.
+- [NVIDIA Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) provides local English dictation. The installer downloads the [sherpa-onnx int8 export](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The export is quantized by its provider and installed unchanged.
 - [Moonshine English](https://github.com/moonshine-ai/moonshine) provides partial transcripts through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). The model archive includes its license.
 - Electron, Node.js libraries, Python wheels and distribution packages include separate notices. Review those notices before redistributing a binary build.

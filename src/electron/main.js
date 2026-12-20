@@ -1200,21 +1200,29 @@ require("../platform/desktop-apps").setDockHandler(async (digit,signal)=>{
     const executor=new injector_1.PortalExecutor(idlePortal,{logicalWidth:1,logicalHeight:1});
     return (await executor.key(["super",digit],signal)).ok;
 });
-async function startTask(taskRaw, virtual, prepared) {
+async function startTask(taskRaw, virtual, prepared, literal, onFinish, field) {
     const task = String(taskRaw || "").trim();
     if (!task)
         return { ok: false, error: "Type a task first." };
     if (running)
         return { ok: false, error: "A task is already running." };
     const router = require("../platform/sequence");
-    const sequence = !virtual && !cfg.offlineDemo ? (prepared === undefined ? router.plan(task) : prepared) : null;
+    const calculator = require("../platform/calculator");
+    const calculation = !virtual && !cfg.offlineDemo && literal === undefined && process.platform === "linux"
+        ? calculator.parse(task) : null;
+    const sequence = !calculation && !virtual && !cfg.offlineDemo ? (prepared === undefined ? router.plan(task) : prepared) : null;
     const controls = !virtual && !cfg.offlineDemo && !sequence ? router.controls(task) : null;
     let continuation = "";
     const launches = !virtual && !cfg.offlineDemo && !sequence
         ? require("../platform/app-sequence").parse(task)
         : null;
     const matchedCommand = !virtual && !cfg.offlineDemo && !controls && !sequence && !launches ? (0, policy_1.parseLocalCommand)(task) : null;
-    if (!virtual && !sequence && !controls && !launches && !matchedCommand) {
+    if (literal !== undefined) {
+        if (matchedCommand?.action?.type !== "type" || !literal.trim() || /[\x00-\x1f\x7f]/.test(literal))
+            return { ok: false, error: "Could not safely insert dictation." };
+        matchedCommand.action.text = literal;
+    }
+    if (!calculation && !virtual && !sequence && !controls && !launches && !matchedCommand) {
         if(!cfg.offlineDemo && require("../platform/direct-site").unresolvedNavigation(task)){
             const message="I couldn’t match that Monkeytype command. Try “Open Monkeytype in Chrome”.";
             sendBar({type:"error",message});
@@ -1244,7 +1252,7 @@ async function startTask(taskRaw, virtual, prepared) {
         let portal = null;
         let capture = null;
         let nativeFrames = null;
-        let keepSession = false;
+        let keepSession = false, completed = false;
         const generation = voiceGeneration;
         try {
             const offlineRequested = !virtual && cfg.offlineDemo;
@@ -1269,6 +1277,15 @@ async function startTask(taskRaw, virtual, prepared) {
                 sendBar({ type: "done", summary });
                 return;
             }
+            if (calculation) {
+                setState("working", "Solving in GNOME Calculator…");
+                const summary = await calculator.run(calculation, abort.signal);
+                if (!abort.signal.aborted) {
+                    setState("idle");
+                    sendBar({type:"done",summary,local:true});
+                }
+                return;
+            }
             if (sequence) {
                 const result = await router.execute(sequence,abort.signal,async (question,signal)=>{
                     setState("waiting_for_user","Review app changes");
@@ -1278,6 +1295,7 @@ async function startTask(taskRaw, virtual, prepared) {
                 },message=>setState("working",message));
                 if(abort.signal.aborted)return;
                 if(!result.tail){
+                    completed = true;
                     setState("idle");
                     sendBar({type:"done",summary:result.summary,local:true});
                     return;
@@ -1341,8 +1359,8 @@ async function startTask(taskRaw, virtual, prepared) {
             }
             // Live tasks: hide our own bar and overlay before the portal dialog,
             // capture, or native screenshot so the model only sees the desktop.
-            taskHidesUi = true;
-            hideAgentWindows();
+            taskHidesUi = literal === undefined;
+            if (taskHidesUi) hideAgentWindows();
             if (process.platform !== "linux") {
                 // Experimental macOS and Windows path: Electron desktopCapturer for
                 // frames and the OS-native input bridge for clicks and keys.
@@ -1446,9 +1464,14 @@ async function startTask(taskRaw, virtual, prepared) {
             const shortcut = !offlineAction && matchedCommand;
             if (shortcut && ["key","scroll","type"].includes(shortcut.action.type)) {
                 const executor = new injector_1.PortalExecutor(portal, { logicalWidth, logicalHeight });
+                if (field && (await focusedEditor() !== field || abort.signal.aborted || generation !== voiceGeneration)) {
+                    sendBar({type:"notice",message:"The text field changed. Dictation stopped."});
+                    return;
+                }
                 const result = await runSession({ actor: new model_1.MockActor(), executor, frames: bus, task, abort, label: "local", matchedCommand });
+                if (field && result.ok) lastEditor = {field, at:Date.now()};
                 keepSession = result.ok;
-                if (result.ok && shortcut.action.type === "type") lastLocalTyped = Date.now();
+                if (result.ok && shortcut.action.type === "type") { completed = true; lastLocalTyped = Date.now(); }
                 if (result.ok && isReturnKeyAction(shortcut.action)) lastLocalTyped = 0;
                 return;
             }
@@ -1521,6 +1544,20 @@ async function startTask(taskRaw, virtual, prepared) {
                 }
             }
             const executor = new injector_1.PortalExecutor(portal, { logicalWidth, logicalHeight });
+            if (!offlineAction) {
+                const click = executor.click.bind(executor);
+                executor.click = async (x,y,button,count,signal) => {
+                    try {
+                        const boxes = await freshCoordinateReviewBoxes({},signal);
+                        const target = require("../platform/control-target").pick({type:"click",x,y},boxes);
+                        if (electron_1.screen.getAllDisplays().length !== 1) throw Error("Choose one display for accurate control targeting.");
+                        const point = await resolveAtspiTarget(target,target.name,signal);
+                        if (!point.ok) throw Error(point.error);
+                        return click(point.click_x,point.click_y,button,count,signal);
+                    } catch (error) { return {ok:false,error:error.message}; }
+                };
+                executor.drag = async () => ({ok:false,error:"Dragging needs a verified source and destination. Stopped."});
+            }
             const result = await runSession({ actor, executor, frames: bus, task:continuation||task, continuation, abort, label: offlineAction ? "offline-demo" : "live" });
             keepSession = result.ok;
         }
@@ -1551,6 +1588,7 @@ async function startTask(taskRaw, virtual, prepared) {
                 await portal.close().catch(() => {});
             }
             running = false;
+            onFinish?.(completed && !abort.signal.aborted && generation === voiceGeneration);
             activeAbort = null;
             activeSession = null;
             taskHidesUi = false;
@@ -1566,7 +1604,7 @@ async function startTask(taskRaw, virtual, prepared) {
                         void startLiveSession();
                 }, 300);
             }
-            else if (voiceListener && !voicePaused)
+            else if (!onFinish && voiceListener && !voicePaused)
                 announceListening();
         }
     })();
@@ -1588,7 +1626,25 @@ function announceListening() {
     sendOverlay({ type: "status", state: "listening" });
     sendVoiceEvent("listening", {controlReady: !!idlePortal});
 }
-async function handleUtterance(wav, early) {
+const handsFree = new (require("../voice/handsfree").HandsFree)();
+const { Incremental } = require("../voice/incremental");
+const context = require("../voice/context");
+let lastEditor = null, autoFields = true;
+async function focusedEditor() {
+    try {
+        const response = await atspiRequest({op:"focused", quick:true}, ["--focused"], AbortSignal.timeout(450));
+        return context.fieldKey(response?.match);
+    } catch { return null; }
+}
+function runIncrement(job, generation) {
+    if (voicePaused || generation !== voiceGeneration || running || voiceTranscribing || pendingConfirms.size)
+        return false;
+    return new Promise(resolve => {
+        startTask(job.text, false, job.route, job.literal, resolve, job.field)
+            .then(started => { if (!started.ok) resolve(false); }, () => resolve(false));
+    });
+}
+async function handleUtterance(wav, early, progress, scope) {
     if (voiceTranscribing || voicePaused)
         return;
     voiceTranscribing = true;
@@ -1598,15 +1654,21 @@ async function handleUtterance(wav, early) {
     try {
         console.error("[voice] utterance", Math.round(Math.max(0, wav.length - 44) / 32), "ms");
         sendVoiceEvent("transcribing");
+        const field = !handsFree.dictating && !handsFree.pending && autoFields ? await scope?.ready : null;
+        if (abort.signal.aborted || voicePaused) return;
+        const automatic = !!field && !progress?.ids.length;
+        const useDictation = handsFree.dictating || automatic;
         let result = null;
         if (early) {
             try {
                 const earlyResult = await early;
                 if (abort.signal.aborted || voicePaused)
                     return;
-                if (earlyResult && earlyResult.text) {
+                // A queued phrase may have started before a mode switch finished.
+                if (earlyResult?.text && earlyResult.dictation === useDictation) {
                     result = {
                         text: earlyResult.text,
+                        review: earlyResult.review,
                         latencyMs: earlyResult.latencyMs ?? 0,
                         model: earlyResult.model ?? "whisper-early",
                     };
@@ -1616,7 +1678,7 @@ async function handleUtterance(wav, early) {
                 /* fall back to a full transcription */
             }
         }
-        if (!result) {
+        if (!result || (automatic && !context.plain(result.text))) {
             const asr = (0, voice_1.createTranscriber)({
                 provider: cfg.voiceAsrProvider,
                 deepseekApiKey: cfg.deepseekApiKey,
@@ -1628,7 +1690,9 @@ async function handleUtterance(wav, early) {
                 whisperModel: cfg.whisperModel,
                 whisperPort: cfg.whisperPort,
             });
-            result = await asr.transcribe(wav, { signal: abort.signal });
+            if (!result) result = await asr.transcribe(wav, { signal: abort.signal, dictation: useDictation });
+            if (automatic && !context.plain(result.text) && !require("../platform/calculator").parse(result.text) && !abort.signal.aborted)
+                result = await asr.transcribe(wav, {signal:abort.signal});
         }
         if (abort.signal.aborted || voicePaused)
             return;
@@ -1638,24 +1702,96 @@ async function handleUtterance(wav, early) {
             await stopActive("Stopped by voice");
             return;
         }
+        if (result.review && voice_1.ambiguousStop(result.text)) {
+            await stopActive("Unclear stop command");
+            sendBar({type: "notice", message: "Possible stop command. Listening paused."});
+            return;
+        }
+        if (progress) {
+            const ok = await progress.finish();
+            if (abort.signal.aborted || voicePaused) return;
+            if (!ok) {
+                sendBar({type:"notice", message:"Last action interrupted. Check it before continuing."});
+                announceAfter = true;
+                return;
+            }
+        }
         if (!result.text || /^(?:\[.*\]|\(.*\)|you|thank you|thanks for watching|subtitles.*)[.!? ]*$/i.test(result.text.trim())) {
             sendVoiceEvent("empty", { message: "Did not catch a command." });
             announceAfter = true;
             return;
         }
+        if (progress?.ids.length && result.review) {
+            sendBar({type:"notice", message:"Check the apps already opened. Repeat only the remaining actions."});
+            announceAfter = true;
+            return;
+        }
+        if (cfg.voiceAutoSubmit && cfg.voiceAsrProvider === "moonshine") {
+            if (pendingConfirms.size) {
+                handsFree.reset();
+                announceAfter = true;
+                return;
+            }
+            const short = !handsFree.dictating && !handsFree.pending && context.shorthand(result.text, automatic);
+            if (short && !result.review) result.text = short;
+            const insert = automatic && !result.review && context.plain(result.text);
+            if (progress?.auto && progress.sent.length && !insert) {
+                sendBar({type:"notice",message:"Speech changed. Check the text already inserted."});
+                announceAfter = true;
+                return;
+            }
+            if (!handsFree.dictating && /^automatic mode[.!? ]*$/i.test(result.text.trim())) {
+                autoFields = true;
+                sendBar({type:"dictation",active:false,message:"Automatic typing in supported fields."});
+                announceAfter = true;
+                return;
+            }
+            if (/^(?:command mode|stop dictation|finish dictation|end dictation)[.!? ]*$/i.test(result.text.trim())) autoFields = false;
+            if (!insert && !handsFree.dictating && !short && context.plain(result.text)) {
+                // Unaddressed speech must never fall through to screen planning.
+                result.review = true;
+            }
+            const speech = insert
+                ? {text:"type " + result.text, literal:(scope.separate ? " " : "") + result.text, review:false}
+                : handsFree.consume(result);
+            if (insert) result.field = field;
+            else lastEditor = null;
+            sendBar({type: "dictation", active: handsFree.dictating, message: speech.notice});
+            if (speech.notice) {
+                announceAfter = true;
+                return;
+            }
+            Object.assign(result, speech);
+        }
         sendBar({
             type: "voice",
             state: "transcript",
+            hint: result.hint,
+            review: result.review,
             text: result.text,
             latencyMs: result.latencyMs,
             model: result.model,
         });
+        if (result.review) {
+            announceAfter = true;
+            return;
+        }
         if (cfg.voiceAutoSubmit) {
             voiceTranscribing = false;
             voiceAbort = null;
             // Barge-in: a new command can arrive while the previous task is still
             // unwinding. Stop it and wait briefly so the new task starts cleanly.
-            const route = require("../platform/sequence").plan(result.text);
+            let route = require("../platform/sequence").plan(result.text);
+            if (progress) {
+                const rest = progress.remainder(result, route);
+                if (rest.notice || rest.done) {
+                    if (rest.notice) sendBar({type:"notice", message:rest.notice});
+                    if (!running) announceListening();
+                    return;
+                }
+                route = rest.route;
+                result.literal = rest.literal;
+            }
             if(route?.steps && !route.tail && !route.steps.some(s=>s.kind==="tab"||s.kind==="close")){
                 const signature=JSON.stringify(route.steps);
                 if(latestVoiceRoute?.signature===signature && Date.now()-latestVoiceRoute.at<3000){
@@ -1665,6 +1801,16 @@ async function handleUtterance(wav, early) {
                 }
                 latestVoiceRoute={signature,at:Date.now()};
             } else latestVoiceRoute=null;
+            if (result.literal !== undefined && running) {
+                // Don't cancel the preceding insertion in the middle of a sentence.
+                for (let i = 0; i < 150 && running && !voicePaused && !abort.signal.aborted; i++)
+                    await new Promise(resolve => setTimeout(resolve, 20));
+                if (voicePaused || abort.signal.aborted) return;
+                if (running) {
+                    sendBar({type:"notice", message:"Still busy. Please repeat that sentence."});
+                    return;
+                }
+            }
             const revision = ++commandGeneration;
             if (running) await stopActive("Interrupted by voice");
             for (let i = 0; i < 200 && running && revision === commandGeneration; i++)
@@ -1674,7 +1820,7 @@ async function handleUtterance(wav, early) {
                 sendBar({type:"error",message:"The last action is still stopping. Repeat the command."});
                 return;
             }
-            const started = await startTask(result.text, false, route);
+            const started = await startTask(result.text, false, route, result.literal, undefined, result.field);
             if (!started.ok) sendBar({type:"error",message:started.error || "Unable to start that command."});
             return;
         }
@@ -1710,7 +1856,7 @@ async function handleUtterance(wav, early) {
             announceListening();
     }
 }
-function makeEarlyWhisperTranscriber() {
+function makeEarlyWhisperTranscriber(editing) {
     if (cfg.voiceAsrProvider !== "moonshine" && !(cfg.voiceAsrProvider === "whisper" && cfg.whisperServerBin && cfg.whisperModel))
         return null;
     try {
@@ -1722,7 +1868,11 @@ function makeEarlyWhisperTranscriber() {
         });
         return {
             transcriber,
-            early: (wav, opts) => transcriber.transcribe(wav, { signal: opts?.signal }),
+            early: async (wav, opts) => {
+                const dictation = handsFree.dictating || editing();
+                const result = await transcriber.transcribe(wav, { signal: opts?.signal, dictation });
+                return { ...result, dictation };
+            },
         };
     }
     catch (err) {
@@ -1739,31 +1889,75 @@ function startListening() {
     }
     // Early transcription during the silence hangover only when local Whisper is
     // the selected ASR backend; network ASR keeps the normal utterance path.
-    const earlyWhisper = makeEarlyWhisperTranscriber();
+    let scope;
+    const earlyWhisper = makeEarlyWhisperTranscriber(() => !!scope?.field);
+    let speechQueue = Promise.resolve();
+    let queued = 0, progress;
+    const streaming = cfg.voiceAutoSubmit && cfg.voiceAsrProvider === "moonshine" && !cfg.offlineDemo;
     const listener = new voice_1.ContinuousVoiceListener({
         input: cfg.voiceInput,
         maxMs: cfg.voiceMaxMs,
         silenceMs: cfg.voiceSilenceMs,
         startTimeoutMs: cfg.voiceStartTimeoutMs,
         preRollMs: 400,
+        isDictating: () => handsFree.dictating,
         earlyTranscribe: earlyWhisper?.early,
         overlapLocalFinal: cfg.voiceAsrProvider === "moonshine",
         previewTranscribe: cfg.voiceAsrProvider === "moonshine" && earlyWhisper
-            ? wav => earlyWhisper.transcriber.transcribe(wav, {preview:true})
+            ? wav => earlyWhisper.transcriber.transcribe(wav, {preview:true, partial:streaming})
             : undefined,
-        onPartial: (text) => {
-            if (!voicePaused && !voiceTranscribing && voiceListener === listener)
-                sendBar({type:"voice",state:"partial",text});
+        onPartial: (text, model) => {
+            if (voicePaused || voiceTranscribing || voiceListener !== listener) return;
+            sendBar({type:"voice",state:"partial",text, automatic:!!scope?.field && context.plain(text)});
+            if (model !== "Parakeet partial" || queued || running || pendingConfirms.size || handsFree.pending) return;
+            const generation = voiceGeneration;
+            if (scope?.field && progress && !progress.ids.length && !progress.pending && !progress.failed) {
+                const automatic = context.plain(text);
+                if (progress.sent.length && !!progress.auto !== automatic) return;
+                if (!!progress.auto !== automatic) {
+                    progress = new Incremental(automatic, automatic && scope.separate);
+                    progress.auto = automatic;
+                }
+            }
+            const target = progress?.auto ? scope.field : undefined;
+            progress?.offer(text, job => runIncrement({...job, field:target}, generation));
         },
         onSpeech: () => {
             if (voicePaused)
                 return;
+            scope = undefined;
+            if (streaming && autoFields && !handsFree.dictating && !handsFree.pending && !pendingConfirms.size && !running) {
+                const current = scope = {};
+                current.ready = focusedEditor().then(field => {
+                    current.field = field;
+                    current.separate = !!field && lastEditor?.field === field && Date.now()-lastEditor.at < 30000;
+                    return field;
+                });
+            }
+            progress = streaming && !queued && !pendingConfirms.size
+                ? new Incremental(handsFree.dictating, handsFree.separate) : undefined;
             // An energy spike is not a command. Wait for verified speech before
             // interrupting a pending task. The stop hotkey remains immediate.
             if (!running) sendVoiceEvent("speech");
         },
         onUtterance: (wav, early) => {
-            void handleUtterance(wav, early);
+            const spoken = progress, destination = scope;
+            scope = undefined;
+            progress = undefined;
+            // Serialize final transcripts. A second sentence can finish while
+            // the first is still decoding. Never replay it after a pause.
+            if (queued >= 4) {
+                void stopActive("Voice backlog. Listening paused.");
+                sendBar({ type: "notice", message: "Speech fell behind. Listening paused." });
+                return;
+            }
+            const generation = voiceGeneration;
+            queued++;
+            speechQueue = speechQueue.then(async () => {
+                if (generation === voiceGeneration && voiceListener === listener && !voicePaused)
+                    await handleUtterance(wav, early, spoken, destination);
+            }).catch(() => sendBar({type:"error", message:"Please repeat that sentence."}))
+              .finally(() => { queued--; });
         },
         onClipping: (ratio) => {
             // Never change the user's microphone volume automatically. Just report.
@@ -1772,6 +1966,8 @@ function startListening() {
         onFatal: (err) => {
             console.error("[voice] listener fatal:", err.message);
             if (voiceListener === listener) {
+                handsFree.reset();
+                sendBar({type:"dictation", active:false});
                 voiceListener = null;
                 ++voiceGeneration;
                 releaseIdlePortal();
@@ -1794,6 +1990,10 @@ function startListening() {
         announceListening();
 }
 function pauseListening() {
+    lastEditor = null;
+    autoFields = true;
+    handsFree.reset();
+    sendBar({type:"dictation", active:false});
     ++voiceGeneration;
     ++commandGeneration;
     releaseIdlePortal();
@@ -3053,7 +3253,7 @@ async function handleLiveCalls(backend, calls) {
 }
 function currentScreenGeometry() {
     const disp = electron_1.screen.getPrimaryDisplay().bounds;
-    return (0, targeting_1.resolveScreenGeometry)(disp, livePortal?.stream);
+    return (0, targeting_1.resolveScreenGeometry)(disp, activePortal?.stream || livePortal?.stream);
 }
 const atspiCache = new Map();
 const ATSPI_CACHE_TTL_MS = 2000;
@@ -5230,6 +5430,8 @@ function registerIpc() {
         chromeAccessibility: { ...chromeAccessibility },
     }));
     electron_1.ipcMain.handle("opendive:start", (_evt, payload) => {
+        handsFree.reset();
+        sendBar({type:"dictation", active:false});
         if (typeof payload === "string")
             return startTask(payload, false);
         return startTask(payload?.task || "", payload?.virtual === true);

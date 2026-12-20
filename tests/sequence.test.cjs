@@ -150,3 +150,71 @@ test("does not turn ambiguous or unsafe input into direct launches", () => {
     assert.equal(plan(text), null, text);
   assert(plan("open chrome and open example.com.com").error);
 });
+
+test("a destination fills the requested tab without opening a stray blank tab", async () => {
+  for (const browser of ["Chrome", "Firefox"]) {
+    for (const destination of [
+      "go to example.org",
+      "search for jazz",
+      "open github.com",
+    ]) {
+      const calls = await dispatch(
+        `Open ${browser} and open a new tab then ${destination}`,
+      );
+      assert.equal(calls.length, 1);
+      assert.equal(
+        calls[0][0],
+        browser === "Chrome" ? "Google Chrome" : browser,
+      );
+      assert.match(calls[0][1], /^https:/);
+    }
+  }
+  assert.equal(
+    (await dispatch("Open Firefox and open a new tab then open a new tab"))
+      .length,
+    2,
+  );
+});
+
+test("ordered app pairs and website handoffs across spoken separators", async () => {
+  for (const link of [" then ", " and ", ", then ", ". ", ", and then "]) {
+    for (const [a] of catalog) {
+      for (const [b] of catalog) {
+        if (a === b) continue;
+        const command = "Open " + a + link + "open " + b;
+        assert.deepEqual(
+          await dispatch(command),
+          [
+            [a, false],
+            [b, false],
+          ],
+          command,
+        );
+      }
+    }
+    for (const browser of ["Google Chrome", "Firefox"]) {
+      for (const domain of [
+        "example.org",
+        "example.net",
+        "docs.python.org",
+        "github.com/OpenAI",
+        "www.wikipedia.org",
+      ]) {
+        const start = "Open " + browser + link;
+        const destination = "go to " + domain;
+        const expected = [[browser, new URL("https://" + domain).href]];
+        for (const chain of [
+          destination,
+          "open a new tab" + link + destination,
+          destination + link + destination,
+        ]) {
+          assert.deepEqual(
+            await dispatch(start + chain),
+            expected,
+            start + chain,
+          );
+        }
+      }
+    }
+  }
+});

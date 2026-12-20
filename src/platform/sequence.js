@@ -139,7 +139,7 @@ function plan(raw) {
     const prev = steps.at(-1);
     if (
       ["site", "search", "tab"].includes(step.kind) &&
-      prev?.kind === "app" &&
+      (prev?.kind === "app" || (prev?.kind === "tab" && step.kind !== "tab")) &&
       prev.app.id === step.app.id
     )
       steps.pop();
@@ -461,3 +461,6 @@ function controls(task) {
   return out.length > 1 || out[0]?.target ? out : null;
 }
 Object.assign(module.exports, { controls, remaining, repeats });
+
+const knownHosts = new Set(aliases.values());
+module.exports.knownHost = host => knownHosts.has(host.toLowerCase());

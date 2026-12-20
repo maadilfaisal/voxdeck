@@ -31,6 +31,7 @@
   const compactCaption = $("compact-caption");
   let microphoneOn = false;
   let heard = "";
+  let dictating = false, automaticTyping = false;
   let actionCaption = "";
   let completion = "";
   let completionTimer;
@@ -52,9 +53,13 @@
       caption = actionCaption || caption;
     }
     if (["speech","partial","transcribing"].includes(voicePhase)) {
-      phase = voicePhase === "transcribing" ? "Transcribing" : "Hearing you";
+      phase = voicePhase === "transcribing" ? "Transcribing" : automaticTyping ? "Auto typing" : dictating ? "Dictating" : "Hearing you";
       state = "speech";
       caption = heard ? `“${heard}”` : actionCaption || "Speech detected";
+    }
+    if (dictating && microphoneOn && !running && voicePhase === "idle") {
+      phase = "Dictating";
+      caption = "Say “stop dictation” to finish";
     }
     if (confirmId !== null) {
       phase = "Approval needed";
@@ -600,8 +605,19 @@
         actionCaption = describeActionInProgress(ev.action);
         metaEl.textContent = `Instant local command · ${describe(ev.action)}`;
         break;
+      case "dictation":
+        dictating = ev.active;
+        if (ev.message) {
+          prompt.value = "";
+          heard = "";
+          showCompletion(ev.message);
+          showToast(ev.message, 3000);
+        }
+        renderCompact();
+        break;
       case "voice": {
         const state = ev.state;
+        automaticTyping = !!ev.automatic;
         voicePhase = ["speech","partial","transcribing"].includes(state) ? state : "idle";
         if (typeof ev.micActive === "boolean" && !info?.liveConfigured) microphoneOn = ev.micActive;
         else if (["listening","speech","partial","transcribing","interrupting"].includes(state)) microphoneOn = true;
@@ -652,7 +668,10 @@
                     ? String(ev.model)
                     : "ASR";
           metaEl.textContent = `${asrName} ${typeof ev.latencyMs === "number" && ev.latencyMs > 0 ? ev.latencyMs + "ms" : ""}`;
-          showToast(`Heard: "${ev.text}"${typeof ev.latencyMs === "number" && ev.latencyMs > 0 ? " (" + ev.latencyMs + "ms)" : ""}`);
+          if (ev.review) {
+            showToast(ev.hint || "Please repeat that command.", 9000);
+            peek(9000);
+          } else showToast(`Heard: "${ev.text}"${typeof ev.latencyMs === "number" && ev.latencyMs > 0 ? " (" + ev.latencyMs + "ms)" : ""}`);
           if (island.classList.contains("expanded")) void refreshHistory();
         } else if (state === "empty") {
           resetMic();

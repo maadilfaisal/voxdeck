@@ -5,9 +5,11 @@ The Electron main process owns the desktop session. The renderer has a narrow pr
 ```mermaid
 flowchart TD
   M[PipeWire microphone] --> V[Speech detector]
-  V --> P[Moonshine preview]
+  V --> P[Local speech preview]
+  P --> S[Repeated Parakeet words or app clauses]
+  S --> R
   P --> B[Desktop bar]
-  V --> W[Whisper final transcript]
+  V --> W[Local final recognition]
   W --> R[Command router]
   T[Typed command] --> R
   R --> D[Desktop entries and activation]
@@ -21,7 +23,7 @@ flowchart TD
 ## Source map
 
 - `scripts/run.py` launches and supervises the speech workers and Electron. The local worker accepts authenticated loopback requests. Whisper listens on a private Unix socket.
-- `src/voice/recorder.js` detects speech, maintains pre-roll, and manages speculative decoding. `speech/recognize.py` separates preview and final recognition.
+- `src/voice/recorder.js` detects speech, maintains pre-roll, and manages speculative decoding. `speech/recognize.py` separates Moonshine previews, Parakeet dictation and Whisper fallback. The per-utterance controller in `src/voice/incremental.js` tracks completed insertions and launches, waits for outstanding input, and reconciles the remaining words or steps against the final transcript. The hands-free controller in `src/voice/handsfree.js` accepts a spoken correction for 20 seconds and clears the draft on a new command, manual submission or pause.
 - `src/platform/sequence.js` plans multiple steps before dispatch. It keeps URLs separate from executable arguments. `desktop-apps.js` validates desktop entries. `native/focus.c` requests window activation.
 - `src/core/navigation-guard.js` detects repeated navigation attempts. `src/electron/main.js` coordinates cancellation, approvals and the optional model.
 - `native/linux/atspi_find.py` resolves accessible controls. The active window and control identity are checked again before a local named click.

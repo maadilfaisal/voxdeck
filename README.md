@@ -35,9 +35,24 @@ The microphone starts paused on first launch. Click the mic, say **“Open Calcu
 - Say **“Stop listening”** to pause. Use the stop button for an immediate interruption.
 - For clicks, scrolling and typing, Ubuntu may ask you to select a screen and allow remote interaction. Only approve a session you started. A saved grant may still require confirmation.
 
+## Automatic typing
+
+With the microphone on, focus a supported text field and speak normally. **Auto typing** appears when Ubuntu identifies the field and your words sound like prose. The app checks the window and control again before each insertion. It skips automatic typing for detected passwords, terminals and unknown targets. Accessibility support varies. Keep the cursor in the same field and pause listening during private conversations. Other voices can be picked up.
+
+Outside text fields, try **“Calculator”** or **“Firefox.”** In a text field, those names are text. **“Back to Firefox”** switches apps. These shortcuts use installed applications and local speech recognition. Complex screen tasks may still use the configured planner.
+
+Say **“Command mode”** to disable automatic typing, or **“Automatic mode”** to restore it. A new microphone session starts in automatic mode.
+
+## Hands-free dictation
+
+Focus an editable field and say **“Start dictation”** followed immediately by your first sentence. For example, “Start dictation, the meeting starts at noon.” You can also say “Start dictation” alone, then speak when the bar shows **Dictating**. Keep the same field focused. With Parakeet installed, words appear in small groups as you speak, including phrases that sound like desktop commands. Two consecutive readings must agree, and the newest word waits for more context. A revised word may already be in the field. VoxDeck stops on a conflicting word instead of deleting your work. Say **“Stop dictation”** to return to commands or **“Stop listening”** to turn off the microphone. For a single insertion, say **“Type”** followed by your words. Avoid sensitive fields and terminals. Dictation can mishear words, punctuation and capitalization.
+
+If a search is uncertain, say **“Correction”** followed by the replacement query within 20 seconds. For example, “Correction red apples” keeps the original browser and search destination. If the bar offers **“Accept draft”**, saying it runs the displayed draft. Say **“Never mind”** to discard it. If the bar requests a full command, repeat it with more context, such as “Switch to the next tab.” These phrases cannot approve a system dialog or an app closure.
+
 ## Commands to try
 
 - “Open Calculator, Files and Spotify.”
+- “Add 3 and 5 in Calculator.” For two-number addition, subtraction, multiplication and division, GNOME Calculator computes the answer locally. The desktop bar shows the equation and a new Calculator window shows the result. Existing calculations are left untouched.
 - “Open Chrome and go to example.org.”
 - “Open Firefox, search GitHub for Linux audio, then open Files.”
 - “Scroll down, then zoom in.”
@@ -54,7 +69,7 @@ In a paired test on an Intel i5-8400H, the median recognition wait **after speec
 
 ## Privacy and access
 
-The microphone feeds local Moonshine previews and Whisper Small English final recognition. A preview cannot authorize an action. Standard launches use desktop entries, D-Bus and window-manager requests. The installer runs as your own account. Do not run VoxDeck as root.
+Parakeet produces live readings for hands-free mode. Moonshine provides display-only previews when Parakeet is unavailable. Once speech ends, a short list of common launches, scrolling, zoom and stop commands can use a complete Moonshine result. Parakeet TDT handles dictation and selected commands. Whisper Small English handles fallback recognition and checks searches against a second local transcript. Try **“Open Calculator and then open Files and then open Firefox.”** A repeated, clearly separated app launch can start while the microphone keeps listening. Up to four early launches are allowed per utterance. Searches, clicks, closes, and the last clause wait for the final transcript. Existing approval checks still apply. See [broader testing](docs/broader-testing.md) for limitations. Standard launches use desktop entries, D-Bus and window-manager requests. The installer runs as your own account. Do not run VoxDeck as root.
 
 Web searches use Bing unless you request a supported site directly. An optional planner can receive task text, recent actions and screenshots. Live providers can also receive audio. **Leave providers unset for local speech and desktop control.** Review [security and data handling](SECURITY.md) before connecting a provider or sharing a screen.
 

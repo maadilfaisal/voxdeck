@@ -39,5 +39,8 @@ for f in encoder_model.ort decoder_model_merged.ort tokens.txt; do
   install -m 644 ".cache/sherpa-onnx-moonshine-base-en-quantized-2026-02-27/$f" "models/$f.new"
   mv "models/$f.new" "models/$f"
 done
+download .cache/parakeet.tar.bz2 6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2
+mkdir -p models/parakeet
+tar xjf .cache/parakeet.tar.bz2 -C models/parakeet --strip-components=1 --wildcards '*/README.md' '*/tokens.txt' '*/encoder.int8.onnx' '*/decoder.int8.onnx' '*/joiner.int8.onnx'
 python3 scripts/launcher.py
 echo "Ready. Open VoxDeck in Applications or run npm start."
