@@ -24,6 +24,7 @@ function shorthand(text, editing) {
 const command = /^(?:hey |ok(?:ay)? |vox ?deck|open ?dive|can you|could you|would you|will you|please|open|launch|start|begin|end dictation|finish dictation|command mode|automatic mode|dictation mode|stop|pause|cancel|go to|go back|go forward|go home|go to sleep|take me|switch|back to|bring|let me use|show|visit|navigate|focus|load|close|quit|exit|search|look up|google|click|right click|double click|tap|press|hit|type|write|dictate|scroll|zoom|next tab|previous tab|new tab|new window|copy|paste|cut|undo|redo|select|save|refresh|reload|play|find|send|submit|buy|delete|remove|download|upload|accept|discard|correction|change that|replace that|never mind|nevermind|forget that|use that|use draft|keep it|literal|sign in|log in|summarize|explain|translate|describe|compare|create|move|rename|look for|ask chatgpt|calculate|compute|solve|add|subtract|multiply|divide|what is|what's)\b/i;
 
 function plain(text) {
+  if (/^in (?:the same|this) window[, ]+click\b/i.test(text.trim())) return false;
   const value = text.trim();
   return !!value && !/[\x00-\x1f\x7f]/.test(text) && !command.test(value.replace(/^please[, ]+(?!(?:stop|cancel)\b)/i,"")) &&
     !DANGEROUS_TYPED_RE.test(value) && !require("../platform/calculator").parse(value) && !parseLocalCommand(value);

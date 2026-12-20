@@ -35,6 +35,14 @@ The microphone starts paused on first launch. Click the mic, say **“Open Calcu
 - Say **“Stop listening”** to pause. Use the stop button for an immediate interruption.
 - For clicks, scrolling and typing, Ubuntu may ask you to select a screen and allow remote interaction. Only approve a session you started. A saved grant may still require confirmation.
 
+## Direct control and takeover
+
+Enable GNOME toolkit accessibility for direct control. In an active Writer or Calc document, try **“Click Bold and then click Italic.”** VoxDeck identifies each named control in the active window and invokes its accessibility action. **“In the same window, click Underline”** requires the previous control's window. If identification fails, the command stops. Applications with custom canvases may expose few controls.
+
+While a visual task runs, VoxDeck checks incoming frames locally for major changes and rechecks the foreground application before acting. The optional remote planner still sees individual screenshots. Control identities are cached briefly in memory. Pausing clears session context. While busy, VoxDeck can queue up to three subsequent app launches or named control requests. Named follow-ups require a verified window.
+
+Move the pointer to interrupt a monitored task. Pointer tracking depends on desktop support and cannot retract an action already delivered. Use the stop shortcut if pointer positions are unavailable.
+
 ## Automatic typing
 
 With the microphone on, focus a supported text field and speak normally. **Auto typing** appears when Ubuntu identifies the field and your words sound like prose. The app checks the window and control again before each insertion. It skips automatic typing for detected passwords, terminals and unknown targets. Accessibility support varies. Keep the cursor in the same field and pause listening during private conversations. Other voices can be picked up.

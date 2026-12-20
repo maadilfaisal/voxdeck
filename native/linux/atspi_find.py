@@ -22,6 +22,7 @@ import json
 import os
 import re
 import sys
+import time
 
 ATSPI_IMPORT_ERROR = None
 try:
@@ -811,6 +812,73 @@ def run_query(
     return results[:limit]
 
 
+_window_controls = {}
+
+
+def direct_control(desktop, ignored, wayland, req):
+    """Resolve or invoke one exact, visible control in the foreground window."""
+    app, win, token, _ = resolve_active_scope(desktop, ignored, wayland)
+    if not win or not token or (req.get("window") and req["window"] != token):
+        return {"ok": False, "error": "Active window changed or unavailable."}
+    target = req["target"].strip().casefold()
+    found = []
+    index = {}
+    budget = 2500
+    def visit(node, depth=0):
+        nonlocal budget
+        if depth > MAX_DEPTH or budget <= 0 or len(found) > 1:
+            return
+        count = node.get_child_count()
+        if count > 500:
+            return
+        for i in range(count):
+            if budget <= 0 or len(found) > 1:
+                return
+            budget -= 1
+            child = node.get_child_at_index(i)
+            if child is None:
+                continue
+            role = node_role(child)
+            if role in ("push button", "toggle button", "menu item", "page tab", "link", "check box", "radio button"):
+                name = node_name(child).strip()
+                if name and not SECRET_RE.search(name):
+                    states = state_set(child)
+                    if all(has_state(states, s) for s in ("SHOWING", "VISIBLE", "SENSITIVE")):
+                        index.setdefault(name.casefold(), []).append(child)
+            if role not in ("table cell", "paragraph", "label", "text"):
+                visit(child, depth+1)
+    cached = _window_controls.get(token)
+    if cached and time.monotonic() - cached[0] < 2 and target in cached[1]:
+        index = cached[1]
+    else:
+        visit(win)
+        _window_controls.clear()
+        if budget > 0:
+            _window_controls[token] = (time.monotonic(), index)
+    found = index.get(target, [])
+    if len(found) != 1 or budget <= 0 or not node_path(found[0]):
+        return {"ok": False, "error": "No unique accessible control in this window."}
+    node = found[0]
+    node.clear_cache()
+    if node_name(node).strip().casefold() != target or not all(has_state(state_set(node), s) for s in ("SHOWING","VISIBLE","SENSITIVE")):
+        _window_controls.clear()
+        return {"ok": False, "error": "Control changed."}
+    result = {"ok": True, "window": token, "control": node_path(node), "name": node_name(node)}
+    actions = [i for i in range(node.get_n_actions())
+               if Atspi.Action.get_action_name(node, i).lower() in ("click", "activate", "press")]
+    if len(actions) != 1:
+        return {"ok": False, "error": "No unique activation action."}
+    if req["op"] == "invoke":
+        if req.get("control") != result["control"] or req.get("window") != token or not has_state(state_set(win), "ACTIVE"):
+            return {"ok": False, "error": "Control changed."}
+        if time.time() * 1000 > req.get("deadline", float("inf")):
+            return {"ok": False, "error": "Control request expired."}
+        result["ok"] = bool(node.do_action(actions[0]))
+        if node_role(node) != "toggle button":
+            _window_controls.clear()
+    return result
+
+
 def serve_loop():
     """Line-delimited JSON request loop for the persistent bridge."""
     for raw_line in sys.stdin:
@@ -830,7 +898,9 @@ def serve_loop():
                 ignored = ignored_pids(req.get("pid"))
                 wayland = bool(req.get("wayland"))
                 desktop = Atspi.get_desktop(0)
-                if op == "apps":
+                if op in ("probe", "invoke"):
+                    response = {"id": req_id, **direct_control(desktop, ignored, wayland, req)}
+                elif op == "apps":
                     response = {"id": req_id, "ok": True, "apps": list_apps(desktop, ignored)}
                 elif op == "focused":
                     response = {"id": req_id, "ok": True, "match": focused_info(desktop, ignored, wayland, quick=req.get("quick") is True)}

@@ -68,6 +68,7 @@ class FrameBus {
         this.pushed += 1;
         this.bytes += jpeg.length;
         this.lastPushAt = now;
+        this.onObservation?.(frame);
         const remaining = [];
         for (const w of this.waiters) {
             if (w.afterId === null || frame.id > w.afterId) {

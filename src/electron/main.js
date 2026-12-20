@@ -124,6 +124,22 @@ let tray = null;
 let liveProviderPreference = "auto";
 let running = false;
 let activeAbort = null;
+const desktopTools = require("../platform/desktop-context");
+const desktopContext = new desktopTools.DesktopContext();
+let pointerWatch;
+const pendingVoiceActions = [];
+function watchInput(abort) {
+    if (pointerWatch || abort.signal.aborted) return;
+    pointerWatch = desktopTools.takeover(() => electron_1.screen.getCursorScreenPoint(), () => {
+        if (activeAbort !== abort || abort.signal.aborted || pendingConfirms.size) return;
+        abort.abort();
+        activeSession?.stop();
+        pendingVoiceActions.length = 0;
+        voiceAbort?.abort();
+        ++voiceGeneration;
+        sendBar({type:"notice",message:"Mouse moved. You have control."});
+    });
+}
 let activeSession = null;
 let activePortal = null;
 // A retained GNOME grant is only kept during a continuous listening session.
@@ -1211,7 +1227,8 @@ async function startTask(taskRaw, virtual, prepared, literal, onFinish, field) {
     const calculation = !virtual && !cfg.offlineDemo && literal === undefined && process.platform === "linux"
         ? calculator.parse(task) : null;
     const sequence = !calculation && !virtual && !cfg.offlineDemo ? (prepared === undefined ? router.plan(task) : prepared) : null;
-    const controls = !virtual && !cfg.offlineDemo && !sequence ? router.controls(task) : null;
+    const sameWindow = /^(?:in (?:the )?same window|in this window)[, ]+/i;
+    const controls = !virtual && !cfg.offlineDemo && !sequence ? router.controls(task.replace(sameWindow,"")) : null;
     let continuation = "";
     const launches = !virtual && !cfg.offlineDemo && !sequence
         ? require("../platform/app-sequence").parse(task)
@@ -1275,6 +1292,34 @@ async function startTask(taskRaw, virtual, prepared, literal, onFinish, field) {
                 setState("idle");
                 const summary = `Showing ${items.length} numbered accessible controls for a few seconds.`;
                 sendBar({ type: "done", summary });
+                return;
+            }
+            if (controls?.length && controls.every(item => item.target)) {
+                watchInput(abort);
+                const bridge = getAtspiBridge();
+                if (!bridge) throw Error("Desktop accessibility is unavailable.");
+                let windowToken = field?.pinnedWindow;
+                if (sameWindow.test(task)) {
+                    windowToken = desktopContext.recent.at(-1)?.window;
+                    if (!windowToken) throw Error("No previous window to verify.");
+                }
+                for (const {target,text} of controls) {
+                    const request = {target, pid:process.pid, wayland:isWaylandEnv(), window:windowToken};
+                    const point = await bridge.request({...request,op:"probe"}, {signal:abort.signal,timeoutMs:1800});
+                    if (!point?.ok || !point.window || !point.control || point.name.trim().toLowerCase() !== target.toLowerCase())
+                        throw Error(point?.error || "Could not verify this control.");
+                    windowToken = point.window;
+                    const match = {action:{type:"click",target:point.name,window:point.window,control:point.control},summary:"Activated "+point.name};
+                    const runner = {click:async (_x,_y,_button,_count,signal) => {
+                        if (signal.aborted || abort.signal.aborted) return {ok:false,error:"aborted"};
+                        const answer = await bridge.request({...request,op:"invoke",window:point.window,control:point.control,deadline:Date.now()+1200}, {signal,timeoutMs:1500});
+                        if (answer.ok) desktopContext.remember(point);
+                        return answer;
+                    }};
+                    const result = await runSession({actor:new model_1.MockActor(),executor:runner,frames:new capture_1.FrameBus(1),task:text,abort,label:"local",matchedCommand:match});
+                    if (!result.ok || abort.signal.aborted) return;
+                }
+                completed = true;
                 return;
             }
             if (calculation) {
@@ -1420,6 +1465,16 @@ async function startTask(taskRaw, virtual, prepared, literal, onFinish, field) {
             if (abort.signal.aborted)
                 return;
             const bus = new capture_1.FrameBus(3);
+            desktopContext.watch(bus, grayThumb, frameDiff_1.diffGray);
+            watchInput(abort);
+            const originalMove = portal.moveAbsolute.bind(portal);
+            portal.moveAbsolute = async (x,y) => {
+                const geom = currentScreenGeometry();
+                pointerWatch?.expect(x+geom.offsetX,y+geom.offsetY);
+                abort.signal.throwIfAborted();
+                return originalMove(x,y);
+            };
+            abort.restoreMove = () => { portal.moveAbsolute = originalMove; };
             const logicalWidth = portal.stream.width || cfg.captureWidth;
             const logicalHeight = portal.stream.height || cfg.captureHeight;
             // Keep the portal and AgentSession approval checks. These actions do
@@ -1521,8 +1576,19 @@ async function startTask(taskRaw, virtual, prepared, literal, onFinish, field) {
                         const safe=await protectFrameForModel(src.jpeg,src,req.signal);
                         if(!safe) throw new Error("Move focus away from the sensitive field and try again.");
                         if(req.signal?.aborted) throw new Error("Stopped");
+                        const revision = desktopContext.revision;
+                        const apps = await atspiAppsStatus(req.signal);
+                        const active = apps.apps.find(a=>a.active);
+                        if (apps.available) desktopContext.apps = apps.apps.map(({name,pid,windows,active})=>({name,pid,windows,active}));
                         const decision=await decide({...req,frame:{...src,jpeg:safe}});
+                        if (revision !== desktopContext.revision && decision.action.type !== "done")
+                            throw Error("The screen changed while planning. Stopped before acting.");
                         const a=decision.action;
+                        if (active && !["done","wait","annotate"].includes(a.type)) {
+                            const current = await atspiAppsStatus(req.signal);
+                            if (!current.apps.some(app=>app.active && app.pid===active.pid && app.name===active.name))
+                                throw Error("Active application changed. Stopped before acting.");
+                        }
                         if(continuation && router.repeats(sequence,a))throw Error("The destination was already requested. Stopped before repeating it.");
                         if(["click","double_click","right_click","drag","type","key","scroll"].includes(a.type)){
                             const latest=bus.latest();
@@ -1579,6 +1645,9 @@ async function startTask(taskRaw, virtual, prepared, literal, onFinish, field) {
             const cap = capture;
             if (cap)
                 await cap.stop().catch(() => { });
+            pointerWatch?.stop();
+            pointerWatch = null;
+            abort.restoreMove?.();
             if (activeCapture === cap) activeCapture = null;
             if (activePortal === portal) activePortal = null;
             if (portal && keepSession && !portal.closed && !abort.signal.aborted &&
@@ -1606,6 +1675,17 @@ async function startTask(taskRaw, virtual, prepared, literal, onFinish, field) {
             }
             else if (!onFinish && voiceListener && !voicePaused)
                 announceListening();
+            if (abort.signal.aborted) pendingVoiceActions.length = 0;
+            const next = pendingVoiceActions.shift();
+            if (next && !voicePaused && next.generation === voiceGeneration && !pendingConfirms.size) {
+                const pinnedWindow = controls?.length ? desktopContext.recent.at(-1)?.window : null;
+                if (next.named && (!completed || !pinnedWindow)) {
+                    pendingVoiceActions.length = 0;
+                    sendBar({type:"notice",message:"Window not verified. Stopped queued actions."});
+                } else {
+                    void startTask(next.text,false,next.route,undefined,undefined,next.named ? {pinnedWindow} : undefined);
+                }
+            }
         }
     })();
     return { ok: true };
@@ -1801,6 +1881,15 @@ async function handleUtterance(wav, early, progress, scope) {
                 }
                 latestVoiceRoute={signature,at:Date.now()};
             } else latestVoiceRoute=null;
+            if (running && result.literal === undefined && !pendingConfirms.size) {
+                const named = require("../platform/sequence").controls(result.text)?.every(item=>item.target);
+                const launch = route?.steps?.length && !route.tail && route.steps.every(item=>item.kind==="app");
+                if ((named || launch) && pendingVoiceActions.length < 3) {
+                    pendingVoiceActions.push({text:result.text,route,named,generation:voiceGeneration});
+                    sendBar({type:"notice",message:"Queued · " + result.text});
+                } else sendBar({type:"notice",message:"Finish the current task or say stop first."});
+                return;
+            }
             if (result.literal !== undefined && running) {
                 // Don't cancel the preceding insertion in the middle of a sentence.
                 for (let i = 0; i < 150 && running && !voicePaused && !abort.signal.aborted; i++)
@@ -1907,7 +1996,12 @@ function startListening() {
             ? wav => earlyWhisper.transcriber.transcribe(wav, {preview:true, partial:streaming})
             : undefined,
         onPartial: (text, model) => {
-            if (voicePaused || voiceTranscribing || voiceListener !== listener) return;
+            if (voicePaused || voiceListener !== listener) return;
+            if (running && /^(stop listening|stop everything|cancel task)[.!? ]*$/i.test(text.trim())) {
+                void stopActive("Stopped by voice");
+                return;
+            }
+            if (voiceTranscribing) return;
             sendBar({type:"voice",state:"partial",text, automatic:!!scope?.field && context.plain(text)});
             if (model !== "Parakeet partial" || queued || running || pendingConfirms.size || handsFree.pending) return;
             const generation = voiceGeneration;
@@ -1990,6 +2084,8 @@ function startListening() {
         announceListening();
 }
 function pauseListening() {
+    pendingVoiceActions.length = 0;
+    desktopContext.reset();
     lastEditor = null;
     autoFields = true;
     handsFree.reset();

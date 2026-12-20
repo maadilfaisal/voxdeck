@@ -181,6 +181,8 @@ class AtspiBridge {
         }
         if (Array.isArray(msg.apps))
             response.apps = msg.apps;
+        for (const key of ["window","control","name"])
+            if (typeof msg[key] === "string") response[key] = msg[key];
         if (typeof msg.error === "string")
             response.error = msg.error;
         entry.resolve(response);
